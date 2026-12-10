@@ -1,10 +1,21 @@
-const $=id=>document.getElementById(id);$("year").textContent=new Date().getFullYear();let records=[];
+const $=id=>document.getElementById(id);$("year").textContent=new Date().getFullYear();let records=[];let webPages=[];
 const statusText={normal:"सामान्य",stolen:"चोरी की रिपोर्ट",recovered:"मिल गई"};
 function msg(t,ok=false){$("formMessage").textContent=t;$("formMessage").style.color=ok?"#168362":"#c34432"}
 async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{"Content-Type":"application/json",...(opts.headers||{})}});const d=await r.json().catch(()=>({error:"Server response invalid"}));if(!r.ok)throw Error(d.error||"Request failed");return d}
 function render(list){records=list;$("resultCount").textContent=list.length+" रिकॉर्ड";if(!list.length){$("results").className="empty";$("results").textContent="इस नंबर से कोई रिकॉर्ड नहीं मिला।";return}$("results").className="";$("results").innerHTML=list.map(v=>`<article class="record"><div class="record-top"><div class="plate-tag">${esc(v.plate)}</div><span class="pill ${v.status}">${statusText[v.status]||"सामान्य"}</span></div><p>${esc(v.make_model||"वाहन मॉडल दर्ज नहीं")} · ${esc(v.color||"रंग दर्ज नहीं")}</p><p>📍 ${esc(v.last_seen_place||"देखे जाने की जगह दर्ज नहीं")} ${v.last_seen_at?"· "+new Date(v.last_seen_at).toLocaleString("hi-IN"):""}</p><p>${esc(v.notes||"")}</p><div class="record-actions"><button onclick="editRecord(${v.id})">Edit</button><button class="danger" onclick="deleteRecord(${v.id})">Delete</button><button onclick="showSightings(${v.id})">Sightings</button></div><div id="sight-${v.id}"></div></article>`).join("")}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function search(){const plate=$("searchPlate").value.trim().toUpperCase();if(!plate){$("results").textContent="पहले गाड़ी नंबर डालें।";return}$("results").textContent="Searching…";try{const d=await api("/api/vehicles?plate="+encodeURIComponent(plate));render(d.records)}catch(e){$("results").textContent=e.message}}
+async function search(){
+ const plate=$("searchPlate").value.trim().toUpperCase();
+ if(!plate){$("results").textContent="पहले गाड़ी नंबर डालें।";$("webResults").textContent="पहले गाड़ी नंबर डालें।";return}
+ $("results").textContent="अपने database में खोज रहे हैं…";$("webResults").textContent="सार्वजनिक इंटरनेट पर खोज रहे हैं…";
+ const local=api("/api/vehicles?plate="+encodeURIComponent(plate)).then(d=>render(d.records)).catch(e=>$("results").textContent=e.message);
+ const web=api("/api/public-search",{method:"POST",body:JSON.stringify({plate})}).then(d=>{
+  webPages=d.results||[];
+  if(!webPages.length){$("webResults").className="empty";$("webResults").textContent="इस नंबर के लिए कोई सार्वजनिक परिणाम नहीं मिला।";}
+  else{$("webResults").className="";$("webResults").innerHTML=webPages.map((p,i)=>"<article class=\"record web-record\"><b>"+esc(p.title)+"</b><p>"+esc(p.snippet||"इस पेज का कोई preview उपलब्ध नहीं है।")+"</p><small>"+esc(p.datePublished||"तारीख उपलब्ध नहीं")+" · "+esc(new URL(p.url).hostname)+"</small><div class=\"record-actions\"><a href=\""+esc(p.url)+"\" target=\"_blank\" rel=\"noopener noreferrer\">Source खोलें ↗</a><button onclick=\"useWebResult("+i+")\">Record में जोड़ें</button></div></article>").join("");}
+ }).catch(e=>{$("webResults").className="empty";$("webResults").textContent=e.message;});
+ await Promise.all([local,web]);
+}
 $("searchBtn").onclick=search;$("searchPlate").addEventListener("keydown",e=>{if(e.key==="Enter")search()});
 function payload(){return {plate:$("plate").value,make_model:$("makeModel").value,color:$("color").value,status:$("status").value,notes:$("notes").value,last_seen_place:$("place").value,last_seen_at:$("seenAt").value||null}}
 function key(){return $("adminKey").value}
@@ -14,3 +25,4 @@ window.editRecord=id=>{const v=records.find(x=>String(x.id)===String(id));if(!v)
 window.deleteRecord=async id=>{if(!confirm("क्या यह रिकॉर्ड हटाना चाहते हैं?"))return;try{await api("/api/vehicles/"+id,{method:"DELETE",headers:{"x-admin-key":key()}});await search()}catch(e){alert(e.message)}};
 window.showSightings=async id=>{const el=$("sight-"+id);el.textContent="लोड हो रहा है…";try{const d=await api("/api/vehicles/"+id+"/sightings");el.innerHTML=(d.sightings.length?d.sightings.map(s=>`<p>📍 ${esc(s.place)} · ${s.seen_at?new Date(s.seen_at).toLocaleString("hi-IN"):"समय दर्ज नहीं"}<br>${esc(s.note)}</p>`).join(""):"अभी कोई sighting दर्ज नहीं है।")+`<div class="sighting-form"><input id="splace-${id}" placeholder="देखे जाने की जगह"><input id="stime-${id}" type="datetime-local"><input id="snote-${id}" placeholder="नोट (वैकल्पिक)"><button onclick="addSighting(${id})">＋ Sightings जोड़ें</button></div>`}catch(e){el.textContent=e.message}};
 \nwindow.addSighting=async id=>{try{await api("/api/vehicles/"+id+"/sightings",{method:"POST",headers:{"x-admin-key":key()},body:JSON.stringify({place:$("splace-"+id).value,seen_at:$("stime-"+id).value||null,note:$("snote-"+id).value})});await showSightings(id);await search()}catch(e){alert(e.message)}};\n
+window.useWebResult=i=>{const p=webPages[i];if(!p)return;$("plate").value=$("searchPlate").value.trim().toUpperCase();$("notes").value=[p.title,p.snippet,p.url].filter(Boolean).join("\n");$("formMessage").textContent="स्रोत रिकॉर्ड फॉर्म में जोड़ा गया है। जाँचकर Save Record दबाएँ।";window.scrollTo({top:$(".admin").offsetTop,behavior:"smooth"});};
