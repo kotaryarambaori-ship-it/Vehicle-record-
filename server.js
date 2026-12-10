@@ -51,5 +51,6 @@ app.post("/api/public-search", async (req,res) => {
     res.status(502).json({error:"Public search is temporarily unavailable."});
   }
 });
-\napp.get("*",(req,res)=>res.sendFile(path.join(__dirname,"public","index.html")));
+
+app.get("*",(req,res)=>res.sendFile(path.join(__dirname,"public","index.html")));
 init().then(()=>app.listen(PORT,"0.0.0.0",()=>console.log("Vehicle Record running on "+PORT))).catch(e=>{console.error("Startup failed",e);process.exit(1);});
